@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voxel Craft</title>
+<meta name="claude:search" content="Voxel Craft, game sandbox 3D dunia balok yang dimainkan langsung di browser. Pemain berjalan, melompat, menghancurkan dan memasang sembilan jenis blok dari sudut pandang orang pertama. Voxel block-building game, first person, keyboard and mouse.">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#000;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  #c { display:block; width:100vw; height:100vh; outline:none; cursor: default; }
+
+  .overlay {
+    position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background: radial-gradient(circle at 50% 30%, rgba(28,44,38,0.88), rgba(4,8,10,0.96));
+    color:#fff; z-index:20; text-align:center; padding:20px;
+  }
+  .hidden { display:none !important; }
+  .title { font-size:44px; font-weight:800; letter-spacing:0.5px; margin-bottom:6px;
+    background:linear-gradient(90deg,#7CFC7C,#5aa9ff); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .subtitle { font-size:15px; color:#b8c4d9; margin-bottom:10px; }
+  .controls-box { display:grid; grid-template-columns:auto auto; gap:8px 20px; text-align:left; margin:22px 0 30px;
+    background:rgba(255,255,255,0.06); padding:18px 26px; border-radius:12px; border:1px solid rgba(255,255,255,0.1); }
+  .controls-box .key { color:#ffd76b; font-weight:700; font-family: ui-monospace, monospace; }
+  .controls-box .desc { color:#dbe3f0; font-size:14px; }
+  .play-btn {
+    padding:16px 42px; font-size:18px; font-weight:700; color:#0b1420; border:none; border-radius:12px; cursor:pointer;
+    background:linear-gradient(180deg,#8CFF8C,#4fd15a); box-shadow:0 6px 0 #2e9c3a, 0 10px 20px rgba(0,0,0,0.4);
+    transition: transform .08s ease;
+  }
+  .play-btn:active { transform: translateY(4px); box-shadow:0 2px 0 #2e9c3a; }
+  .small-note { margin-top:16px; font-size:12px; color:#8494ad; }
+
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:10; }
+  #crosshair { position:absolute; top:50%; left:50%; width:20px; height:20px; margin:-10px 0 0 -10px; }
+  #crosshair::before, #crosshair::after { content:''; position:absolute; background:rgba(255,255,255,0.85); box-shadow:0 0 2px rgba(0,0,0,0.6); }
+  #crosshair::before { left:9px; top:0; width:2px; height:20px; }
+  #crosshair::after { top:9px; left:0; width:20px; height:2px; }
+
+  #hotbar { position:absolute; bottom:22px; left:50%; transform:translateX(-50%); display:flex; gap:6px;
+    background:rgba(10,14,22,0.55); padding:6px; border-radius:10px; border:1px solid rgba(255,255,255,0.12); }
+  .slot { width:52px; height:52px; border-radius:6px; border:2px solid rgba(255,255,255,0.15); position:relative;
+    display:flex; align-items:center; justify-content:center; }
+  .slot.active { border-color:#ffd76b; box-shadow:0 0 10px rgba(255,215,107,0.6); transform:translateY(-4px); }
+  .slot .swatch { width:34px; height:34px; border-radius:4px;
+    box-shadow: inset 0 -4px 6px rgba(0,0,0,0.25), inset 0 4px 6px rgba(255,255,255,0.15); }
+  .slot .num { position:absolute; top:2px; left:4px; font-size:10px; color:#e8edf5; font-weight:700; text-shadow:0 1px 2px #000; }
+
+  #coords { position:absolute; top:16px; left:16px; font-family: ui-monospace, monospace; font-size:12px; color:#cfd8e8;
+    background:rgba(10,14,22,0.5); padding:6px 10px; border-radius:6px; }
+  #hint { position:absolute; top:52px; left:50%; transform:translateX(-50%); font-size:13px; color:#e8edf5;
+    background:rgba(10,14,22,0.5); padding:6px 14px; border-radius:20px; white-space:nowrap; }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="hotbar"></div>
+  <div id="coords">X: 0.0   Y: 0.0   Z: 0.0</div>
+  <div id="hint">Klik kiri: hancurkan &nbsp;|&nbsp; Klik kanan: pasang &nbsp;|&nbsp; 1-9: pilih blok</div>
+</div>
+
+<div id="startScreen" class="overlay">
+  <div class="title">VOXEL CRAFT</div>
+  <div class="subtitle">Bangun dan jelajahi dunia balok, langsung di browser</div>
+  <div class="controls-box">
+    <div class="key">W A S D</div><div class="desc">Bergerak</div>
+    <div class="key">Mouse</div><div class="desc">Lihat sekeliling</div>
+    <div class="key">Spasi</div><div class="desc">Lompat</div>
+    <div class="key">Shift</div><div class="desc">Lari</div>
+    <div class="key">Klik Kiri</div><div class="desc">Hancurkan blok</div>
+    <div class="key">Klik Kanan</div><div class="desc">Pasang blok</div>
+    <div class="key">1-9 / Scroll</div><div class="desc">Pilih jenis blok</div>
+  </div>
+  <button class="play-btn" id="playBtn">Mulai Main</button>
+  <div class="small-note">Butuh komputer dengan mouse &amp; keyboard</div>
+</div>
+
+<div id="pauseScreen" class="overlay hidden">
+  <div class="title" style="font-size:30px;">Jeda</div>
+  <button class="play-btn" id="resumeBtn">Lanjutkan</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+'use strict';
+
+// ==================== Setup ====================
+const canvas = document.getElementById('c');
+const scene = new THREE.Scene();
+const SKY_COLOR = 0x8ecbf5;
+scene.background = new THREE.Color(SKY_COLOR);
+scene.fog = new THREE.Fog(SKY_COLOR, 28, 72);
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 200);
+camera.rotation.order = 'YXZ';
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+const sun = new THREE.DirectionalLight(0xfff3d6, 0.9);
+sun.position.set(40,60,20);
+scene.add(sun);
+const skyFill = new THREE.DirectionalLight(0xaeccff, 0.3);
+skyFill.position.set(-30,20,-40);
+scene.add(skyFill);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ==================== Block types ====================
+const BLOCKS = [
+  { name:'Rumput', color:0x5fae44, cap:2500 },
+  { name:'Tanah',  color:0x8a5a34, cap:3500 },
+  { name:'Batu',   color:0x8c8c8c, cap:9000 },
+  { name:'Pasir',  color:0xdfd08a, cap:2000 },
+  { name:'Kayu',   color:0x7a5330, cap:2500 },
+  { name:'Daun',   color:0x2f8a3d, cap:3500 },
+  { name:'Salju',  color:0xf3f6fa, cap:1500 },
+  { name:'Bata',   color:0xa6412a, cap:3000 },
+  { name:'Kaca',   color:0xbfe6ec, cap:2000, transparent:true },
+];
+
+const geometry = new THREE.BoxGeometry(1,1,1);
+const meshes = [];
+const counts = new Array(BLOCKS.length).fill(0);
+const positionsByType = BLOCKS.map(()=>[]);
+
+BLOCKS.forEach((b) => {
+  const mat = new THREE.MeshLambertMaterial({
+    color:b.color, transparent:!!b.transparent, opacity:b.transparent?0.55:1
+  });
+  const mesh = new THREE.InstancedMesh(geometry, mat, b.cap);
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  meshes.push(mesh);
+});
+
+const world = new Map(); // "x,y,z" -> { type, idx }
+const wkey = (x,y,z) => x+','+y+','+z;
+const _m = new THREE.Matrix4();
+
+function addBlock(x,y,z,type){
+  const k = wkey(x,y,z);
+  if (world.has(k)) return false;
+  const idx = counts[type];
+  if (idx >= BLOCKS[type].cap) return false;
+  _m.makeTranslation(x+0.5, y+0.5, z+0.5);
+  meshes[type].setMatrixAt(idx, _m);
+  meshes[type].instanceMatrix.needsUpdate = true;
+  meshes[type].count = idx+1;
+  positionsByType[type][idx] = {x,y,z};
+  world.set(k, {type, idx});
+  counts[type]++;
+  return true;
+}
+function removeBlock(x,y,z){
+  const k = wkey(x,y,z);
+  const entry = world.get(k);
+  if (!entry) return false;
+  const { type, idx } = entry;
+  const lastIdx = counts[type]-1;
+  if (idx !== lastIdx){
+    const lastPos = positionsByType[type][lastIdx];
+    meshes[type].getMatrixAt(lastIdx, _m);
+    meshes[type].setMatrixAt(idx, _m);
+    positionsByType[type][idx] = lastPos;
+    world.set(wkey(lastPos.x,lastPos.y,lastPos.z), {type, idx});
+  }
+  meshes[type].count = lastIdx;
+  meshes[type].instanceMatrix.needsUpdate = true;
+  positionsByType[type].pop();
+  counts[type]--;
+  world.delete(k);
+  return true;
+}
+function isSolid(x,y,z){ return world.has(wkey(x,y,z)); }
+
+// ==================== World generation ====================
+const HALF = 14;
+function heightAt(x,z){
+  const n = Math.sin(x*0.15)*Math.cos(z*0.15)*2.2
+          + Math.sin(x*0.06+z*0.09)*3.2
+          + Math.sin((x-z)*0.08)*1.4;
+  return Math.max(3, Math.min(11, Math.round(6+n)));
+}
+function seededRand(x,z,salt){
+  const v = Math.sin(x*127.1 + z*311.7 + salt*74.7)*43758.5453;
+  return v - Math.floor(v);
+}
+
+for (let x=-HALF; x<HALF; x++){
+  for (let z=-HALF; z<HALF; z++){
+    const h = heightAt(x,z);
+    let topType = 0; // grass
+    if (h <= 4) topType = 3; // sand
+    else if (h >= 9) topType = 6; // snow
+
+    for (let y=0; y<h; y++){
+      let t;
+      if (y === h-1) t = topType;
+      else if (y >= h-3) t = (topType===3) ? 3 : 1; // sand or dirt
+      else t = 2; // stone
+      addBlock(x,y,z,t);
+    }
+
+    if (topType === 0 && seededRand(x,z,1) < 0.02 && Math.abs(x) > 1 && Math.abs(z) > 1){
+      const trunk = 3 + Math.floor(seededRand(x,z,2)*2);
+      for (let ty=0; ty<trunk; ty++) addBlock(x, h+ty, z, 4);
+      const topY = h+trunk-1;
+      for (let lx=-2; lx<=2; lx++){
+        for (let lz=-2; lz<=2; lz++){
+          for (let ly=-1; ly<=1; ly++){
+            if (Math.abs(lx)+Math.abs(lz)+Math.abs(ly) > 3) continue;
+            if (lx===0 && lz===0 && ly<=0) continue;
+            addBlock(x+lx, topY+ly, z+lz, 5);
+          }
+        }
+      }
+    }
+  }
+}
+
+// ==================== Player ====================
+const player = {
+  pos: new THREE.Vector3(0.5, heightAt(0,0)+2, 0.5),
+  vel: new THREE.Vector3(0,0,0),
+  onGround: false,
+  yaw: 0, pitch: 0,
+};
+const EYE_H = 1.62, HALF_W = 0.3, BODY_H = 1.8;
+const WALK_SPEED = 4.6, SPRINT_SPEED = 7.6, JUMP_SPEED = 6.6, GRAVITY = 18;
+
+function aabbCollides(px,py,pz){
+  const minX = Math.floor(px-HALF_W), maxX = Math.floor(px+HALF_W);
+  const minZ = Math.floor(pz-HALF_W), maxZ = Math.floor(pz+HALF_W);
+  const minY = Math.floor(py), maxY = Math.floor(py+BODY_H);
+  for (let x=minX; x<=maxX; x++)
+    for (let y=minY; y<=maxY; y++)
+      for (let z=minZ; z<=maxZ; z++)
+        if (isSolid(x,y,z)) return true;
+  return false;
+}
+function blockIntersectsPlayer(bx,by,bz){
+  const minX = Math.floor(player.pos.x-HALF_W), maxX = Math.floor(player.pos.x+HALF_W);
+  const minZ = Math.floor(player.pos.z-HALF_W), maxZ = Math.floor(player.pos.z+HALF_W);
+  const minY = Math.floor(player.pos.y), maxY = Math.floor(player.pos.y+BODY_H);
+  return bx>=minX && bx<=maxX && bz>=minZ && bz<=maxZ && by>=minY && by<=maxY;
+}
+
+// ==================== Input ====================
+const keys = new Set();
+window.addEventListener('keydown', e => {
+  keys.add(e.code);
+  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'Escape' && dragMode && isLocked) setPlaying(false);
+  if (e.code.startsWith('Digit')){
+    const n = parseInt(e.code.slice(5),10);
+    if (n>=1 && n<=9) selectSlot(n-1);
+  }
+});
+window.addEventListener('keyup', e => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+let selected = 0;
+function selectSlot(i){
+  selected = i;
+  document.querySelectorAll('.slot').forEach((el,idx)=> el.classList.toggle('active', idx===selected));
+}
+
+const hotbar = document.getElementById('hotbar');
+BLOCKS.forEach((b,i)=>{
+  const el = document.createElement('div');
+  el.className = 'slot' + (i===0?' active':'');
+  const hex = '#'+b.color.toString(16).padStart(6,'0');
+  el.innerHTML = '<div class="num">'+(i+1)+'</div><div class="swatch" style="background:'+hex+'"></div>';
+  hotbar.appendChild(el);
+});
+
+canvas.addEventListener('wheel', e => {
+  selectSlot((selected + (e.deltaY>0?1:-1) + BLOCKS.length) % BLOCKS.length);
+}, { passive:true });
+
+let isLocked = false;   // true while playing
+let dragMode = false;   // fallback when the browser refuses pointer lock
+const startScreen = document.getElementById('startScreen');
+const pauseScreen = document.getElementById('pauseScreen');
+
+function setPlaying(on){
+  isLocked = on;
+  if (!on) keys.clear();
+  if (startScreen.classList.contains('hidden')) pauseScreen.classList.toggle('hidden', on);
+}
+function useDragMode(){
+  if (!dragMode){
+    dragMode = true;
+    document.getElementById('hint').textContent = 'Tahan & geser mouse: lihat  |  Klik kiri: hancurkan  |  Klik kanan: pasang  |  Esc: jeda';
+  }
+  setPlaying(true);
+}
+function requestLock(){
+  document.activeElement.blur();
+  if (dragMode || !canvas.requestPointerLock) return useDragMode();
+  const p = canvas.requestPointerLock();
+  if (p && p.catch) p.catch(() => {}); // refusal is handled by pointerlockerror
+}
+document.getElementById('playBtn').addEventListener('click', () => { startScreen.classList.add('hidden'); requestLock(); });
+document.getElementById('resumeBtn').addEventListener('click', requestLock);
+canvas.addEventListener('click', () => {
+  if (!isLocked && startScreen.classList.contains('hidden')) requestLock();
+});
+
+let everLocked = false;
+document.addEventListener('pointerlockchange', () => {
+  const on = document.pointerLockElement === canvas;
+  if (on) everLocked = true;
+  setPlaying(on);
+});
+document.addEventListener('pointerlockerror', () => {
+  // A quick resume after Esc can be refused briefly: stay paused so the player can click again.
+  if (everLocked) setPlaying(false); else useDragMode();
+});
+
+let dragDist = 0;
+document.addEventListener('mousemove', e => {
+  if (!isLocked) return;
+  if (dragMode){
+    if (!e.buttons) return;
+    dragDist += Math.abs(e.movementX) + Math.abs(e.movementY);
+  }
+  const sens = dragMode ? 0.005 : 0.0022;
+  player.yaw -= e.movementX * sens;
+  player.pitch -= e.movementY * sens;
+  const lim = Math.PI/2 - 0.02;
+  player.pitch = Math.max(-lim, Math.min(lim, player.pitch));
+});
+
+const raycaster = new THREE.Raycaster();
+raycaster.far = 7;
+
+function pickTarget(){
+  raycaster.setFromCamera({x:0,y:0}, camera);
+  const hits = raycaster.intersectObjects(meshes);
+  if (!hits.length) return null;
+  const hit = hits[0];
+  const typeIdx = meshes.indexOf(hit.object);
+  const pos = positionsByType[typeIdx][hit.instanceId];
+  if (!pos) return null;
+  return { pos, normal: hit.face.normal };
+}
+
+function act(button){
+  const target = pickTarget();
+  if (!target) return;
+  if (button === 0){
+    removeBlock(target.pos.x, target.pos.y, target.pos.z);
+  } else if (button === 2){
+    const nx = target.pos.x + Math.round(target.normal.x);
+    const ny = target.pos.y + Math.round(target.normal.y);
+    const nz = target.pos.z + Math.round(target.normal.z);
+    if (!isSolid(nx,ny,nz) && !blockIntersectsPlayer(nx,ny,nz)){
+      addBlock(nx,ny,nz,selected);
+    }
+  }
+}
+canvas.addEventListener('mousedown', e => {
+  if (!isLocked) return;
+  if (dragMode) dragDist = 0; else act(e.button);
+});
+canvas.addEventListener('mouseup', e => {
+  if (isLocked && dragMode && dragDist < 5) act(e.button);
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ==================== Target highlight ====================
+const highlightEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02,1.02,1.02));
+const highlightBox = new THREE.LineSegments(highlightEdges, new THREE.LineBasicMaterial({ color:0xffffff }));
+highlightBox.visible = false;
+scene.add(highlightBox);
+
+function updateHighlight(){
+  if (!isLocked){ highlightBox.visible = false; return; }
+  const t = pickTarget();
+  if (t){
+    highlightBox.position.set(t.pos.x+0.5, t.pos.y+0.5, t.pos.z+0.5);
+    highlightBox.visible = true;
+  } else {
+    highlightBox.visible = false;
+  }
+}
+
+// ==================== Game loop ====================
+const coordsEl = document.getElementById('coords');
+const clock = new THREE.Clock();
+const fwd = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(0,1,0);
+const move = new THREE.Vector3();
+
+function update(dt){
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+
+  if (isLocked){
+    fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    right.crossVectors(fwd, up).normalize();
+
+    let ix = 0, iz = 0;
+    if (keys.has('KeyW')) iz += 1;
+    if (keys.has('KeyS')) iz -= 1;
+    if (keys.has('KeyD')) ix += 1;
+    if (keys.has('KeyA')) ix -= 1;
+
+    const speed = (keys.has('ShiftLeft')||keys.has('ShiftRight')) ? SPRINT_SPEED : WALK_SPEED;
+    move.set(0,0,0);
+    if (ix!==0 || iz!==0){
+      move.addScaledVector(fwd, iz).addScaledVector(right, ix).normalize().multiplyScalar(speed);
+    }
+    player.vel.x = move.x;
+    player.vel.z = move.z;
+
+    if (keys.has('Space') && player.onGround){
+      player.vel.y = JUMP_SPEED;
+      player.onGround = false;
+    }
+
+    player.vel.y = Math.max(player.vel.y - GRAVITY*dt, -30);
+
+    const nx = player.pos.x + player.vel.x*dt;
+    if (!aabbCollides(nx, player.pos.y, player.pos.z)) player.pos.x = nx;
+
+    const nz = player.pos.z + player.vel.z*dt;
+    if (!aabbCollides(player.pos.x, player.pos.y, nz)) player.pos.z = nz;
+
+    const ny = player.pos.y + player.vel.y*dt;
+    if (!aabbCollides(player.pos.x, ny, player.pos.z)){
+      player.pos.y = ny;
+      player.onGround = false;
+    } else {
+      if (player.vel.y < 0) player.onGround = true;
+      player.vel.y = 0;
+    }
+
+    if (player.pos.y < -30){
+      player.pos.set(0.5, heightAt(0,0)+2, 0.5);
+      player.vel.set(0,0,0);
+    }
+  }
+
+  camera.position.set(player.pos.x, player.pos.y+EYE_H, player.pos.z);
+  coordsEl.textContent = 'X: '+player.pos.x.toFixed(1)+'   Y: '+player.pos.y.toFixed(1)+'   Z: '+player.pos.z.toFixed(1);
+}
+
+function loop(){
+  const dt = Math.min(clock.getDelta(), 0.1);
+  update(dt);
+  camera.updateMatrixWorld();
+  updateHighlight();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+loop();
+
+})();
+</script>
+</body>
+</html>
